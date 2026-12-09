@@ -2,6 +2,7 @@ import asyncio
 import logging
 import random
 from datetime import date
+from copy import deepcopy
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart
 from aiogram.types import Message, CallbackQuery
@@ -59,7 +60,7 @@ EXAMS = {
             {"q": "Что такое вылет электродной проволоки?", "a": ["Расстояние от токоподводящего наконечника до конца проволоки", "Длина дуги", "Скорость подачи", "Диаметр проволоки"], "correct": 0},
             {"q": "Какой основной признак правильного режима сварки?", "a": ["Стабильное горение дуги и качественное формирование шва", "Сильное разбрызгивание", "Громкий треск", "Перегрев электрода"], "correct": 0},
             {"q": "Что такое провар?", "a": ["Глубина расплавления основного металла", "Высота усиления шва", "Ширина шва", "Длина шва"], "correct": 0},
-            {"q": "Какой инструмент используют для очистки шва от шлака?", "a": ["Шлакоотделитель (зубило) и металлическая щётка", "Напильник", "Наждачная бумага", "Растворитель"], "correct": 0},
+            {"q": "Какой инструмент используют для очистки шва от шлака?", "a": ["Шлакоотделитель и металлическая щётка", "Напильник", "Наждачная бумага", "Растворитель"], "correct": 0},
             {"q": "Что означает положение PA?", "a": ["Нижнее", "Вертикальное", "Потолочное", "Горизонтальное"], "correct": 0},
             {"q": "Какой газ является активным?", "a": ["CO₂", "Аргон", "Гелий", "Неон"], "correct": 0},
             {"q": "Что такое присадочный материал?", "a": ["Металл, вводимый в сварочную ванну дополнительно", "Основной металл", "Электродное покрытие", "Флюс"], "correct": 0},
@@ -96,7 +97,7 @@ EXAMS = {
             {"q": "Какой вылет проволоки рекомендуется для проволоки Ø 1.0–1.2 мм?", "a": ["10–20 мм", "3–5 мм", "30–40 мм", "1–2 мм"], "correct": 0},
             {"q": "Что будет, если напряжение завышено?", "a": ["Шов станет широким и плоским, увеличится разбрызгивание", "Провар увеличится", "Дуга станет очень короткой", "Проволока перестанет плавиться"], "correct": 0},
             {"q": "Какой газ даёт больше всего брызг при сварке стали?", "a": ["100% CO₂", "Ar + 20% CO₂", "Чистый аргон", "Ar + He"], "correct": 0},
-            {"q": "Для чего нужен импульсный режим?", "a": ["Для снижения тепловложения и сварки тонкого металла в сложных положениях", "Только для увеличения скорости", "Только для толстого металла", "Чтобы не использовать газ"], "correct": 0},
+            {"q": "Для чего нужен импульсный режим?", "a": ["Для снижения тепловложения и сварки тонкого металла", "Только для увеличения скорости", "Только для толстого металла", "Чтобы не использовать газ"], "correct": 0},
             {"q": "Что такое «птичье гнездо» в механизме подачи?", "a": ["Спутывание проволоки в подающем устройстве", "Вид дефекта шва", "Тип наконечника", "Режим сварки"], "correct": 0},
             {"q": "Какой диаметр проволоки чаще используют для металла 1–2 мм?", "a": ["0.8 мм", "1.6 мм", "1.2 мм", "2.0 мм"], "correct": 0},
             {"q": "Что нужно проверить, если проволока идёт рывками?", "a": ["Состояние канала, роликов и выпрямленность проволоки", "Только ток", "Только газ", "Только напряжение"], "correct": 0},
@@ -113,7 +114,7 @@ EXAMS = {
             {"q": "Какой газ используется при классической TIG сварке?", "a": ["Аргон", "CO₂", "Кислород", "Азот"], "correct": 0},
             {"q": "Какой вольфрамовый электрод чаще рекомендуют для стали и нержавейки?", "a": ["WT-20 (красный) или WC-20", "Чистый вольфрам", "WZ-8", "Только лантанированный"], "correct": 0},
             {"q": "Каким током варят алюминий способом TIG?", "a": ["Переменным током (AC)", "Постоянным прямой полярности", "Постоянным обратной полярности", "Только импульсным"], "correct": 0},
-            {"q": "Зачем нужна высокочастотная поджига дуги (осциллятор)?", "a": ["Чтобы зажигать дугу без касания электродом", "Чтобы увеличить ток", "Чтобы экономить газ", "Чтобы охлаждать горелку"], "correct": 0},
+            {"q": "Зачем нужна высокочастотная поджига дуги?", "a": ["Чтобы зажигать дугу без касания электродом", "Чтобы увеличить ток", "Чтобы экономить газ", "Чтобы охлаждать горелку"], "correct": 0},
             {"q": "Что такое «линза» на конце вольфрамового электрода при сварке алюминия?", "a": ["Шарик, формирующийся на кончике при AC", "Дефект", "Вид присадки", "Тип цанги"], "correct": 0},
             {"q": "Какой примерно ток можно дать на вольфрам Ø 2.4 мм при сварке стали?", "a": ["до 150–180 А", "до 50 А", "до 300 А", "до 80 А"], "correct": 0},
             {"q": "Что будет, если варить алюминий на постоянном токе прямой полярности?", "a": ["Оксидная плёнка не будет разрушаться", "Шов будет идеальным", "Вольфрам быстро оплавится", "Ничего страшного"], "correct": 0},
@@ -231,6 +232,13 @@ def exams_kb():
     builder.adjust(1)
     return builder.as_markup()
 
+def answer_kb(answers):
+    builder = InlineKeyboardBuilder()
+    for i, ans in enumerate(answers):
+        builder.button(text=f"{chr(65+i)}. {ans}", callback_data=f"ans_{i}")
+    builder.adjust(1)
+    return builder.as_markup()
+
 def process_kb(back="main_menu"):
     builder = InlineKeyboardBuilder()
     builder.button(text="Ручная дуговая (ММА)", callback_data="proc_mma")
@@ -301,18 +309,10 @@ def handbook_kb():
     builder.adjust(1)
     return builder.as_markup()
 
-def answer_kb(answers):
-    builder = InlineKeyboardBuilder()
-    for i, ans in enumerate(answers):
-        builder.button(text=f"{i+1}. {ans}", callback_data=f"ans_{i}")
-    builder.adjust(1)
-    return builder.as_markup()
-
-# ================== РЕКОМЕНДАЦИИ (сокращённо для места) ==================
+# ================== РЕКОМЕНДАЦИИ (упрощённо) ==================
 def get_recommendation(process, material, thickness, position, tungsten=None):
     pos_names = {"pos_pa": "Нижнее (PA)", "pos_pc": "Горизонтальное (PC)", "pos_pf": "Вертикальное снизу-вверх (PF)", "pos_pg": "Вертикальное сверху-вниз (PG)", "pos_pe": "Потолочное (PE)"}
     pos = pos_names.get(position, "")
-
     if process == "proc_mma" and material == "mat_steel":
         currents = {
             "th_1_2": {"pos_pa": "50–70 А", "pos_pc": "45–65 А", "pos_pf": "40–55 А", "pos_pg": "40–55 А", "pos_pe": "35–50 А"},
@@ -322,16 +322,14 @@ def get_recommendation(process, material, thickness, position, tungsten=None):
             "th_12": {"pos_pa": "180–230 А", "pos_pc": "170–220 А", "pos_pf": "160–200 А", "pos_pg": "155–195 А", "pos_pe": "150–190 А"},
         }
         current = currents.get(thickness, {}).get(position, "—")
-        return f"<b>ММА · Чёрный металл · {pos}</b>\n\n• Ток: <b>{current}</b>\n• Полярность: обратная\n• Дуга короткая"
-
+        return f"<b>ММА · Чёрный металл · {pos}</b>\n\n• Ток: <b>{current}</b>\n• Полярность: обратная"
     if process == "proc_tig":
         tung_name = (tungsten or "tung_2.4").replace("tung_", "Ø ") + " мм"
-        return f"<b>TIG · {pos}</b>\n\n• Вольфрам: <b>{tung_name}</b>\n• Ток подбирается под диаметр и толщину\n• Газ: Аргон"
-
-    return f"<b>Рекомендация · {pos}</b>\n\nПараметры подбираются по выбранным данным."
+        return f"<b>TIG · {pos}</b>\n\n• Вольфрам: <b>{tung_name}</b>\n• Газ: Аргон"
+    return f"<b>Рекомендация · {pos}</b>"
 
 def get_materials_recommendation(process, material):
-    return "Рекомендации по материалам в зависимости от выбранного вида сварки и металла."
+    return "Рекомендации по материалам."
 
 HANDBOOK = {
     "hb_electrodes": "<b>Электроды ММА</b>\n\n• МР-3 / АНО-21 — рутиловые\n• УОНИ 13/55 — основные\n• ЦЛ-11 — нержавейка",
@@ -372,28 +370,32 @@ async def premium_info(callback: CallbackQuery):
 @dp.callback_query(F.data == "exams")
 async def start_exams(callback: CallbackQuery, state: FSMContext):
     await state.set_state(ExamState.choosing)
-    await callback.message.edit_text(
-        "<b>📝 Экзамены по сварке</b>\n\nВыбери тему (по 15 вопросов):",
-        reply_markup=exams_kb(),
-        parse_mode=ParseMode.HTML
-    )
+    await callback.message.edit_text("<b>📝 Экзамены по сварке</b>\n\nВыбери тему (по 15 вопросов):", reply_markup=exams_kb(), parse_mode=ParseMode.HTML)
     await callback.answer()
 
 @dp.callback_query(F.data.in_(EXAMS.keys()))
 async def start_exam(callback: CallbackQuery, state: FSMContext):
     exam_id = callback.data
     exam = EXAMS[exam_id]
-    questions = exam["questions"][:]
+    
+    # Глубокая копия и перемешивание вопросов + ответов
+    questions = deepcopy(exam["questions"])
     random.shuffle(questions)
     
+    prepared = []
+    for q in questions:
+        answers = q["a"][:]
+        correct_text = answers[q["correct"]]
+        random.shuffle(answers)
+        new_correct = answers.index(correct_text)
+        prepared.append({
+            "q": q["q"],
+            "a": answers,
+            "correct": new_correct
+        })
+    
     await state.set_state(ExamState.in_progress)
-    await state.update_data(
-        exam_id=exam_id,
-        questions=questions,
-        current=0,
-        correct=0,
-        total=len(questions)
-    )
+    await state.update_data(questions=prepared, current=0, correct=0, total=len(prepared))
     
     await send_question(callback.message, state)
     await callback.answer()
@@ -404,11 +406,10 @@ async def send_question(message, state: FSMContext):
     questions = data["questions"]
     
     if idx >= len(questions):
-        # Экзамен закончен
         correct = data["correct"]
         total = data["total"]
         mistakes = total - correct
-        percent = int(correct / total * 100)
+        percent = int(correct / total * 100) if total > 0 else 0
         
         text = (
             f"<b>Экзамен завершён!</b>\n\n"
@@ -446,7 +447,7 @@ async def process_answer(callback: CallbackQuery, state: FSMContext):
     await send_question(callback.message, state)
     await callback.answer()
 
-# ===== ОСТАЛЬНЫЕ РАЗДЕЛЫ (режимы, материалы, калькуляторы, справочник) =====
+# ===== ОСТАЛЬНЫЕ РАЗДЕЛЫ =====
 @dp.callback_query(F.data == "modes")
 async def start_modes(callback: CallbackQuery, state: FSMContext):
     await state.set_state(WeldModes.process)
