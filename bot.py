@@ -7,7 +7,7 @@ from typing import Optional
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart
-from aiogram.types import Message, CallbackQuery
+from aiogram.types import Message, CallbackQuery, PreCheckoutQuery, LabeledPrice
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from aiogram.enums import ParseMode
 from aiogram.fsm.context import FSMContext
@@ -51,7 +51,6 @@ class ExamState(StatesGroup):
     in_progress = State()
 
 # ================== ЭКЗАМЕНЫ ==================
-# correct — индекс правильного ответа в исходном списке (0..3)
 EXAMS = {
     "exam_base": {
         "title": "Основы сварки",
@@ -179,6 +178,15 @@ async def init_db():
                 created_at TEXT
             )
         """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS payments (
+                charge_id TEXT PRIMARY KEY,
+                user_id INTEGER,
+                amount_stars INTEGER,
+                requests_added INTEGER,
+                created_at TEXT
+            )
+        """)
         await db.commit()
 
 
@@ -200,7 +208,6 @@ async def add_user(user_id: int, username: Optional[str], full_name: str):
 
 
 async def reset_limit_if_new_day(user_id: int) -> int:
-    """Сбрасывает лимит, если сменилась дата. Возвращает актуальное число."""
     today = str(date.today())
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute(
@@ -219,7 +226,6 @@ async def get_free_requests(user_id: int) -> int:
 
 
 async def try_decrease_requests(user_id: int) -> bool:
-    """Атомарно уменьшает лимит. True — если удалось (было > 0)."""
     await reset_limit_if_new_day(user_id)
     async with aiosqlite.connect(DB_PATH) as db:
         cursor = await db.execute(
@@ -249,6 +255,43 @@ async def get_best_exam_result(user_id: int, exam_id: str) -> Optional[int]:
         ) as cursor:
             row = await cursor.fetchone()
     return row[0] if row and row[0] is not None else None
+
+
+async def add_purchased_requests(user_id: int, stars: int, charge_id: str) -> bool:
+    """Начисляет запросы. False, если платёж уже обработан."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT 1 FROM payments WHERE charge_id = ?", (charge_id,)) as cur:
+            if await cur.fetchone():
+                return False
+
+        if stars == 80:
+            await db.execute(
+                "UPDATE users SET free_requests = free_requests + 50 WHERE user_id = ?",
+                (user_id,)
+            )
+            added = 50
+        elif stars == 200:
+            await db.execute(
+                "UPDATE users SET free_requests = free_requests + 150 WHERE user_id = ?",
+                (user_id,)
+            )
+            added = 150
+        elif stars == 350:
+            await db.execute(
+                "UPDATE users SET is_premium = 1, free_requests = ? WHERE user_id = ?",
+                (DAILY_LIMIT, user_id)
+            )
+            added = -1
+        else:
+            return False
+
+        await db.execute(
+            "INSERT INTO payments (charge_id, user_id, amount_stars, requests_added, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (charge_id, user_id, stars, added, str(date.today()))
+        )
+        await db.commit()
+        return True
 
 # ================== КЛАВИАТУРЫ ==================
 def main_menu():
@@ -359,6 +402,16 @@ def handbook_kb():
     builder.button(text="Проволока MIG/MAG", callback_data="hb_wire")
     builder.button(text="Газы", callback_data="hb_gas")
     builder.button(text="Марки сталей", callback_data="hb_steels")
+    builder.button(text="⬅️ В главное меню", callback_data="main_menu")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def premium_kb():
+    builder = InlineKeyboardBuilder()
+    builder.button(text="50 запросов — 80 ⭐", callback_data="buy_80")
+    builder.button(text="150 запросов — 200 ⭐", callback_data="buy_200")
+    builder.button(text="Безлимит 30 дней — 350 ⭐", callback_data="buy_350")
     builder.button(text="⬅️ В главное меню", callback_data="main_menu")
     builder.adjust(1)
     return builder.as_markup()
@@ -634,7 +687,6 @@ HANDBOOK = {
 
 # ================== ХЕЛПЕРЫ ==================
 async def safe_edit(message: Message, text: str, reply_markup=None):
-    """Редактирует сообщение, игнорируя ошибки Telegram (message not modified и т.п.)."""
     try:
         await message.edit_text(text, reply_markup=reply_markup, parse_mode=ParseMode.HTML)
     except TelegramBadRequest as e:
@@ -680,13 +732,73 @@ async def premium_info(callback: CallbackQuery):
     await safe_edit(
         callback.message,
         "<b>⭐ Расширенный доступ</b>\n\n"
-        "• 50 запросов — 80 Stars\n"
-        "• 150 запросов — 200 Stars\n"
-        "• Безлимит 30 дней — 350 Stars\n\n"
-        "<i>Оплата Stars — в разработке.</i>",
-        back_to_menu()
+        "Выбери пакет. Оплата в Telegram Stars:\n\n"
+        "• 50 запросов — 80 ⭐\n"
+        "• 150 запросов — 200 ⭐\n"
+        "• Безлимит 30 дней — 350 ⭐",
+        premium_kb()
     )
     await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("buy_"))
+async def send_stars_invoice(callback: CallbackQuery):
+    stars = int(callback.data.split("_")[1])
+    offers = {
+        80: ("50 запросов", "Пакет на 50 дополнительных запросов к боту."),
+        200: ("150 запросов", "Пакет на 150 дополнительных запросов к боту."),
+        350: ("Безлимит 30 дней", "Неограниченный доступ к боту на 30 дней."),
+    }
+    title, description = offers.get(stars, (None, None))
+    if not title:
+        await callback.answer()
+        return
+
+    try:
+        await bot.send_invoice(
+            chat_id=callback.from_user.id,
+            title=title,
+            description=description,
+            payload=f"stars_{stars}_{callback.from_user.id}",
+            currency="XTR",
+            prices=[LabeledPrice(label=title, amount=stars)],
+            provider_token="",
+        )
+        await callback.answer()
+    except Exception as e:
+        logging.error(f"Invoice error: {e}")
+        await callback.answer("Не удалось создать счёт. Попробуй позже.", show_alert=True)
+
+
+@dp.pre_checkout_query()
+async def process_pre_checkout(pre_checkout_q: PreCheckoutQuery):
+    await pre_checkout_q.answer(ok=True)
+
+
+@dp.message(F.successful_payment)
+async def process_successful_payment(message: Message):
+    payment = message.successful_payment
+    stars = payment.total_amount
+    charge_id = payment.telegram_payment_charge_id
+    user_id = message.from_user.id
+
+    added = await add_purchased_requests(user_id, stars, charge_id)
+
+    if added:
+        if stars == 350:
+            await message.answer(
+                "✅ Оплата прошла! Безлимит активирован на 30 дней.",
+                parse_mode=ParseMode.HTML
+            )
+        else:
+            left = await get_free_requests(user_id)
+            await message.answer(
+                f"✅ Оплата прошла! Начислено запросов.\n\n"
+                f"Текущий баланс: <b>{left}</b>",
+                parse_mode=ParseMode.HTML
+            )
+    else:
+        await message.answer("✅ Этот платёж уже был учтён. Спасибо!")
 
 # ===== ЭКЗАМЕНЫ =====
 @dp.callback_query(F.data == "exams")
