@@ -37,7 +37,6 @@ class MaterialsSelect(StatesGroup):
     material = State()
 
 class Calculator(StatesGroup):
-    type = State()
     waiting_data = State()
 
 # ================== БАЗА ДАННЫХ ==================
@@ -113,21 +112,21 @@ def back_to_menu():
     builder.button(text="⬅️ В главное меню", callback_data="main_menu")
     return builder.as_markup()
 
-def process_kb(back_data="main_menu"):
+def process_kb(back="main_menu"):
     builder = InlineKeyboardBuilder()
     builder.button(text="Ручная дуговая (ММА)", callback_data="proc_mma")
     builder.button(text="Полуавтомат (MIG/MAG)", callback_data="proc_mig")
     builder.button(text="Аргонодуговая (TIG)", callback_data="proc_tig")
-    builder.button(text="⬅️ Назад", callback_data=back_data)
+    builder.button(text="⬅️ Назад", callback_data=back)
     builder.adjust(1)
     return builder.as_markup()
 
-def material_kb(back_data="modes"):
+def material_kb(back="modes"):
     builder = InlineKeyboardBuilder()
     builder.button(text="Чёрный металл (сталь)", callback_data="mat_steel")
     builder.button(text="Нержавеющая сталь", callback_data="mat_stainless")
     builder.button(text="Алюминий", callback_data="mat_alu")
-    builder.button(text="⬅️ Назад", callback_data=back_data)
+    builder.button(text="⬅️ Назад", callback_data=back)
     builder.adjust(1)
     return builder.as_markup()
 
@@ -157,7 +156,8 @@ def calculators_kb():
     builder = InlineKeyboardBuilder()
     builder.button(text="Расход электродов", callback_data="calc_electrode")
     builder.button(text="Расход проволоки", callback_data="calc_wire")
-    builder.button(text="Расход газа", callback_data="calc_gas")
+    builder.button(text="Расход газа (ротаметр)", callback_data="calc_gas_flow")
+    builder.button(text="Расход газа (манометр)", callback_data="calc_gas_pressure")
     builder.button(text="⬅️ В главное меню", callback_data="main_menu")
     builder.adjust(1)
     return builder.as_markup()
@@ -172,229 +172,262 @@ def handbook_kb():
     builder.adjust(1)
     return builder.as_markup()
 
-# ================== РЕКОМЕНДАЦИИ РЕЖИМОВ ==================
+# ================== ТОЧНЫЕ РЕКОМЕНДАЦИИ ==================
 def get_recommendation(process: str, material: str, thickness: str, position: str) -> str:
-    pos_name = {
-        "pos_pa": "нижнее",
-        "pos_pc": "горизонтальное",
-        "pos_pf": "вертикальное снизу-вверх",
-        "pos_pg": "вертикальное сверху-вниз",
-        "pos_pe": "потолочное"
-    }.get(position, "")
+    pos_names = {
+        "pos_pa": "Нижнее (PA)",
+        "pos_pc": "Горизонтальное (PC)",
+        "pos_pf": "Вертикальное снизу-вверх (PF)",
+        "pos_pg": "Вертикальное сверху-вниз (PG)",
+        "pos_pe": "Потолочное (PE)"
+    }
+    pos = pos_names.get(position, "")
 
-    # Корректировка тока по положению
-    pos_note = ""
-    if position in ("pos_pf", "pos_pe"):
-        pos_note = "\n• Ток снижен на 10–15% относительно нижнего положения"
-    elif position == "pos_pg":
-        pos_note = "\n• Ток немного снижен, используется техника сверху-вниз"
-
+    # ===== ММА + ЧЁРНЫЙ МЕТАЛЛ =====
     if process == "proc_mma" and material == "mat_steel":
         if thickness == "th_1_2":
-            current = "40–65 А" if position != "pos_pa" else "45–70 А"
+            currents = {
+                "pos_pa": "50–70 А",
+                "pos_pc": "45–65 А",
+                "pos_pf": "40–55 А",
+                "pos_pg": "40–55 А",
+                "pos_pe": "35–50 А"
+            }
             return (
-                f"<b>ММА · Чёрный металл · 1–2 мм · {pos_name}</b>\n\n"
+                f"<b>ММА · Чёрный металл · 1–2 мм · {pos}</b>\n\n"
                 f"• Электрод: АНО-21, МР-3, ОЗС-12 Ø 2.0–2.5 мм\n"
-                f"• Ток: {current}\n"
-                f"• Полярность: обратная (рекомендуется)\n"
-                f"• Дуга короткая{pos_note}"
+                f"• Ток: <b>{currents.get(position, '45–65 А')}</b>\n"
+                f"• Полярность: обратная\n"
+                f"• Дуга максимально короткая\n"
+                f"• В потолке и вертикали — только короткие валики"
             )
         if thickness == "th_3_4":
-            current = "90–110 А" if position in ("pos_pf", "pos_pe") else "100–130 А"
+            currents = {
+                "pos_pa": "100–130 А",
+                "pos_pc": "95–120 А",
+                "pos_pf": "90–115 А",
+                "pos_pg": "85–110 А",
+                "pos_pe": "80–105 А"
+            }
             return (
-                f"<b>ММА · Чёрный металл · 3–4 мм · {pos_name}</b>\n\n"
+                f"<b>ММА · Чёрный металл · 3–4 мм · {pos}</b>\n\n"
                 f"• Электрод: МР-3, АНО-21, УОНИ 13/55 Ø 3.0 мм\n"
-                f"• Ток: {current}\n"
-                f"• Полярность: обратная\n"
-                f"• Для УОНИ — только обратная полярность{pos_note}"
+                f"• Ток: <b>{currents.get(position, '90–120 А')}</b>\n"
+                f"• Полярность: обратная (для УОНИ обязательно)\n"
+                f"• В вертикали и потолке ток держать ближе к нижней границе"
             )
         if thickness == "th_5_6":
-            current = "130–160 А" if position in ("pos_pf", "pos_pe") else "140–180 А"
+            currents = {
+                "pos_pa": "140–180 А",
+                "pos_pc": "135–170 А",
+                "pos_pf": "125–155 А",
+                "pos_pg": "120–150 А",
+                "pos_pe": "115–145 А"
+            }
             return (
-                f"<b>ММА · Чёрный металл · 5–6 мм · {pos_name}</b>\n\n"
-                f"• Электрод: УОНИ 13/55, АНО-4 Ø 3–4 мм\n"
-                f"• Ток: {current}\n"
+                f"<b>ММА · Чёрный металл · 5–6 мм · {pos}</b>\n\n"
+                f"• Электрод: УОНИ 13/55, АНО-4 Ø 3.0–4.0 мм\n"
+                f"• Ток: <b>{currents.get(position, '130–170 А')}</b>\n"
                 f"• Полярность: обратная\n"
-                f"• Возможна разделка кромок{pos_note}"
+                f"• Рекомендуется разделка кромок при толщине от 5 мм"
             )
         if thickness in ("th_8_10", "th_12"):
+            currents = {
+                "pos_pa": "180–230 А",
+                "pos_pc": "170–220 А",
+                "pos_pf": "160–200 А",
+                "pos_pg": "155–195 А",
+                "pos_pe": "150–190 А"
+            }
             return (
-                f"<b>ММА · Чёрный металл · 8+ мм · {pos_name}</b>\n\n"
-                f"• Электрод: УОНИ 13/55 Ø 4–5 мм\n"
-                f"• Ток: 170–220 А (в потолке и вертикали ближе к нижней границе)\n"
+                f"<b>ММА · Чёрный металл · 8+ мм · {pos}</b>\n\n"
+                f"• Электрод: УОНИ 13/55 Ø 4.0–5.0 мм\n"
+                f"• Ток: <b>{currents.get(position, '160–210 А')}</b>\n"
                 f"• Полярность: обратная\n"
-                f"• Многопроходная сварка, разделка кромок{pos_note}"
+                f"• Многопроходная сварка, обязательная разделка кромок"
             )
 
+    # ===== ММА + НЕРЖАВЕЙКА =====
     if process == "proc_mma" and material == "mat_stainless":
+        currents = {
+            "pos_pa": "базовый ток",
+            "pos_pc": "−5–10%",
+            "pos_pf": "−10–15%",
+            "pos_pg": "−10–15%",
+            "pos_pe": "−15–20%"
+        }
         return (
-            f"<b>ММА · Нержавейка · {pos_name}</b>\n\n"
-            "• Электрод: ЦЛ-11, ОЗЛ-8, НЖ-13\n"
-            "• Ток: на 10–20% ниже, чем для углеродистой стали\n"
-            "• Полярность: обратная\n"
-            "• Короткая дуга, без поперечных колебаний\n"
-            "• Межпроходная температура ≤ 150 °C"
-            + pos_note
+            f"<b>ММА · Нержавейка · {pos}</b>\n\n"
+            f"• Электрод: ЦЛ-11, ОЗЛ-8, НЖ-13\n"
+            f"• Ток: на 10–20% ниже, чем для углеродистой стали той же толщины\n"
+            f"• Корректировка по положению: {currents.get(position, '')}\n"
+            f"• Полярность: обратная\n"
+            f"• Дуга короткая, без поперечных колебаний\n"
+            f"• Межпроходная температура не выше 150 °C"
         )
 
+    # ===== MIG/MAG + ЧЁРНЫЙ МЕТАЛЛ =====
     if process == "proc_mig" and material == "mat_steel":
-        gas = "CO₂ или смесь Ar+CO₂ (80/20)"
         if thickness == "th_1_2":
+            currents = {
+                "pos_pa": "80–110 А",
+                "pos_pc": "75–105 А",
+                "pos_pf": "70–95 А",
+                "pos_pg": "70–95 А",
+                "pos_pe": "65–90 А"
+            }
             return (
-                f"<b>MIG/MAG · Чёрный металл · 1–2 мм · {pos_name}</b>\n\n"
+                f"<b>MIG/MAG · Чёрный металл · 1–2 мм · {pos}</b>\n\n"
                 f"• Проволока: Св-08Г2С Ø 0.8 мм\n"
-                f"• Ток: 70–110 А\n"
+                f"• Ток: <b>{currents.get(position, '75–100 А')}</b>\n"
                 f"• Напряжение: 16–19 В\n"
-                f"• Газ: {gas}\n"
-                f"• Вылет: 8–12 мм{pos_note}"
+                f"• Газ: CO₂ или Ar+20% CO₂\n"
+                f"• Вылет проволоки: 8–12 мм"
             )
         if thickness == "th_3_4":
+            currents = {
+                "pos_pa": "140–180 А",
+                "pos_pc": "130–170 А",
+                "pos_pf": "120–160 А",
+                "pos_pg": "120–155 А",
+                "pos_pe": "115–150 А"
+            }
             return (
-                f"<b>MIG/MAG · Чёрный металл · 3–4 мм · {pos_name}</b>\n\n"
+                f"<b>MIG/MAG · Чёрный металл · 3–4 мм · {pos}</b>\n\n"
                 f"• Проволока: Св-08Г2С Ø 1.0 мм\n"
-                f"• Ток: 120–170 А\n"
+                f"• Ток: <b>{currents.get(position, '130–170 А')}</b>\n"
                 f"• Напряжение: 19–22 В\n"
-                f"• Газ: {gas}{pos_note}"
+                f"• Газ: CO₂ или Ar+20% CO₂"
             )
         if thickness in ("th_5_6", "th_8_10", "th_12"):
+            currents = {
+                "pos_pa": "200–280 А",
+                "pos_pc": "190–270 А",
+                "pos_pf": "180–250 А",
+                "pos_pg": "175–245 А",
+                "pos_pe": "170–240 А"
+            }
             return (
-                f"<b>MIG/MAG · Чёрный металл · 5+ мм · {pos_name}</b>\n\n"
+                f"<b>MIG/MAG · Чёрный металл · 5+ мм · {pos}</b>\n\n"
                 f"• Проволока: Св-08Г2С Ø 1.2 мм\n"
-                f"• Ток: 180–280 А\n"
+                f"• Ток: <b>{currents.get(position, '190–260 А')}</b>\n"
                 f"• Напряжение: 23–28 В\n"
-                f"• Газ: {gas}\n"
-                f"• Рекомендуется импульсный режим{pos_note}"
+                f"• Газ: CO₂ или Ar+20% CO₂\n"
+                f"• Желательно импульсный режим"
             )
 
+    # ===== MIG + АЛЮМИНИЙ =====
     if process == "proc_mig" and material == "mat_alu":
         return (
-            f"<b>MIG · Алюминий · {pos_name}</b>\n\n"
-            "• Проволока: ER4043 или ER5356 Ø 1.0–1.2 мм\n"
-            "• Газ: чистый Аргон\n"
-            "• Режим: импульсный предпочтительнее\n"
-            "• Обязательна качественная зачистка оксидной плёнки"
-            + pos_note
+            f"<b>MIG · Алюминий · {pos}</b>\n\n"
+            f"• Проволока: ER4043 или ER5356 Ø 1.0–1.2 мм\n"
+            f"• Газ: чистый Аргон\n"
+            f"• Ток: импульсный режим предпочтительнее\n"
+            f"• В вертикали и потолке ток снижают на 10–15%\n"
+            f"• Обязательна качественная зачистка оксидной плёнки"
         )
 
+    # ===== TIG =====
     if process == "proc_tig":
         if material == "mat_steel":
             return (
-                f"<b>TIG · Чёрный металл · {pos_name}</b>\n\n"
-                "• Вольфрам: WT-20 / WC-20 Ø 1.6–2.4 мм\n"
-                "• Присадка: Св-08Г2С\n"
-                "• Газ: Аргон 8–12 л/мин\n"
-                "• Ток: постоянный, прямая полярность\n"
-                "• Для тонкого металла — импульсный режим"
-                + pos_note
+                f"<b>TIG · Чёрный металл · {pos}</b>\n\n"
+                f"• Вольфрам: WT-20 / WC-20 Ø 1.6–2.4 мм\n"
+                f"• Присадка: Св-08Г2С\n"
+                f"• Газ: Аргон 8–12 л/мин\n"
+                f"• Ток: постоянный, прямая полярность\n"
+                f"• В вертикали и потолке ток снижают на 10–15%\n"
+                f"• Для тонкого металла — импульсный режим"
             )
         if material == "mat_stainless":
             return (
-                f"<b>TIG · Нержавейка · {pos_name}</b>\n\n"
-                "• Вольфрам: WT-20 / WC-20\n"
-                "• Присадка: ER308L / ER316L\n"
-                "• Газ: Аргон (+ поддув корня)\n"
-                "• Ток: постоянный, прямая полярность\n"
-                "• Межпроходная температура ≤ 150 °C"
-                + pos_note
+                f"<b>TIG · Нержавейка · {pos}</b>\n\n"
+                f"• Вольфрам: WT-20 / WC-20\n"
+                f"• Присадка: ER308L / ER316L\n"
+                f"• Газ: Аргон (+ поддув корня)\n"
+                f"• Ток: постоянный, прямая полярность\n"
+                f"• В потолке и вертикали ток ближе к нижней границе\n"
+                f"• Межпроходная температура ≤ 150 °C"
             )
         if material == "mat_alu":
             return (
-                f"<b>TIG · Алюминий · {pos_name}</b>\n\n"
-                "• Вольфрам: чистый или циркониевый\n"
-                "• Присадка: ER4043 / ER5356\n"
-                "• Газ: чистый Аргон\n"
-                "• Ток: переменный (AC)\n"
-                "• Обязательная зачистка оксидной плёнки"
-                + pos_note
+                f"<b>TIG · Алюминий · {pos}</b>\n\n"
+                f"• Вольфрам: чистый или с цирконием\n"
+                f"• Присадка: ER4043 / ER5356\n"
+                f"• Газ: чистый Аргон\n"
+                f"• Ток: переменный (AC)\n"
+                f"• В сложных положениях ток снижают\n"
+                f"• Обязательная зачистка оксидной плёнки"
             )
 
-    return "Комбинация пока без точной рекомендации. Напиши, что именно нужно доработать."
+    return "Для этой комбинации пока нет точной рекомендации."
 
 # ================== ПОДБОР МАТЕРИАЛОВ ==================
 def get_materials_recommendation(process: str, material: str) -> str:
-    if process == "proc_mma":
-        if material == "mat_steel":
-            return (
-                "<b>Электроды для ММА (чёрный металл)</b>\n\n"
-                "• <b>АНО-21, МР-3</b> — самые ходовые, для неответственных конструкций\n"
-                "• <b>УОНИ 13/55</b> — для ответственных конструкций, высокий ресурс шва\n"
-                "• <b>ОЗС-12</b> — хорошие сварочно-технологические свойства\n"
-                "• <b>АНО-4, АНО-6</b> — повышенная производительность\n\n"
-                "Диаметр выбирается по толщине металла."
-            )
-        if material == "mat_stainless":
-            return (
-                "<b>Электроды для нержавейки (ММА)</b>\n\n"
-                "• <b>ЦЛ-11</b> — классика для 12Х18Н9Т и аналогов\n"
-                "• <b>ОЗЛ-8</b> — хорошая стойкость к межкристаллитной коррозии\n"
-                "• <b>НЖ-13</b> — для высоколегированных сталей\n"
-                "• <b>ЭА-400/10У</b> — для особо ответственных конструкций"
-            )
-    if process == "proc_mig":
-        if material == "mat_steel":
-            return (
-                "<b>Проволока и газ для MIG/MAG (чёрный металл)</b>\n\n"
-                "• Проволока: <b>Св-08Г2С</b> (самая распространённая)\n"
-                "• Диаметр: 0.8 / 1.0 / 1.2 мм\n"
-                "• Газ:\n"
-                "  – 100% CO₂ — дешевле, больше брызг\n"
-                "  – смесь Ar + 18–25% CO₂ — лучше качество шва, меньше брызг"
-            )
-        if material == "mat_alu":
-            return (
-                "<b>Проволока и газ для алюминия (MIG)</b>\n\n"
-                "• Проволока: <b>ER4043</b> (универсальная) или <b>ER5356</b> (выше прочность)\n"
-                "• Газ: <b>чистый Аргон</b> (99.99%)\n"
-                "• Обязательна хорошая зачистка и иногда подогрев"
-            )
-        if material == "mat_stainless":
-            return (
-                "<b>Проволока для нержавейки (MIG)</b>\n\n"
-                "• ER308LSi / ER308L — для большинства аустенитных сталей\n"
-                "• ER316LSi — для сталей с молибденом\n"
-                "• Газ: смесь Ar + 2–3% CO₂ или Ar + He + CO₂"
-            )
+    if process == "proc_mma" and material == "mat_steel":
+        return (
+            "<b>Электроды ММА для чёрного металла</b>\n\n"
+            "• <b>АНО-21 / МР-3</b> — самые ходовые, для неответственных работ\n"
+            "• <b>УОНИ 13/55</b> — для ответственных конструкций\n"
+            "• <b>ОЗС-12</b> — хорошие сварочно-технологические свойства\n"
+            "• <b>АНО-4</b> — повышенная производительность"
+        )
+    if process == "proc_mma" and material == "mat_stainless":
+        return (
+            "<b>Электроды ММА для нержавейки</b>\n\n"
+            "• <b>ЦЛ-11</b> — классика для 12Х18Н10Т и аналогов\n"
+            "• <b>ОЗЛ-8</b> — хорошая стойкость к МКК\n"
+            "• <b>НЖ-13</b> — высоколегированные стали"
+        )
+    if process == "proc_mig" and material == "mat_steel":
+        return (
+            "<b>Проволока и газ MIG/MAG (чёрный металл)</b>\n\n"
+            "• Проволока: <b>Св-08Г2С</b> Ø 0.8 / 1.0 / 1.2 мм\n"
+            "• Газ:\n"
+            "  – 100% CO₂ — дешевле\n"
+            "  – Ar + 18–25% CO₂ — лучше качество, меньше брызг"
+        )
+    if process == "proc_mig" and material == "mat_alu":
+        return (
+            "<b>Проволока и газ для алюминия (MIG)</b>\n\n"
+            "• Проволока: ER4043 (универсальная) или ER5356 (прочнее)\n"
+            "• Газ: чистый Аргон 99.99%"
+        )
     if process == "proc_tig":
         return (
             "<b>Материалы для TIG</b>\n\n"
-            "• Вольфрамовые электроды: WT-20 (красный), WC-20 (серый), чистый вольфрам\n"
-            "• Присадочные прутки подбираются под основной металл\n"
-            "• Газ: чистый Аргон (для алюминия и нержавейки — высокая чистота)"
+            "• Вольфрам: WT-20 (красный), WC-20 (серый)\n"
+            "• Газ: чистый Аргон\n"
+            "• Присадка подбирается под основной металл"
         )
-    return "Нет данных по этой комбинации."
+    return "Нет данных."
 
 # ================== СПРАВОЧНИК ==================
 HANDBOOK = {
     "hb_electrodes": (
-        "<b>Основные электроды ММА</b>\n\n"
-        "• <b>МР-3 / АНО-21</b> — рутиловые, лёгкое зажигание, для повседневных работ\n"
-        "• <b>УОНИ 13/55</b> — основные, высокие механические свойства, для ответственных конструкций\n"
-        "• <b>ОЗС-12</b> — рутиловые с хорошими сварочными характеристиками\n"
-        "• <b>ЦЛ-11</b> — для нержавеющих сталей типа 18-10\n"
-        "• <b>ОЗЛ-8</b> — нержавейка, хорошая стойкость к коррозии"
+        "<b>Электроды ММА</b>\n\n"
+        "• МР-3 / АНО-21 — рутиловые, лёгкое зажигание\n"
+        "• УОНИ 13/55 — основные, высокие механические свойства\n"
+        "• ЦЛ-11 — нержавейка 18-10\n"
+        "• ОЗЛ-8 — нержавейка с хорошей стойкостью к коррозии"
     ),
     "hb_wire": (
         "<b>Сварочная проволока</b>\n\n"
-        "• <b>Св-08Г2С</b> — самая массовая для полуавтомата по углеродистой стали\n"
-        "• <b>ER4043</b> — алюминий (кремнистая), хорошая текучесть\n"
-        "• <b>ER5356</b> — алюминий (магниевая), выше прочность\n"
-        "• <b>ER308L / ER308LSi</b> — нержавейка 18-8\n"
-        "• <b>ER316L / ER316LSi</b> — нержавейка с молибденом"
+        "• Св-08Г2С — основная для полуавтомата по стали\n"
+        "• ER4043 / ER5356 — алюминий\n"
+        "• ER308LSi / ER316LSi — нержавейка"
     ),
     "hb_gas": (
         "<b>Сварочные газы</b>\n\n"
-        "• <b>CO₂</b> — дешёвый, для MAG по чёрному металлу, больше брызг\n"
-        "• <b>Ar + 18–25% CO₂</b> — оптимальная смесь для большинства работ по стали\n"
-        "• <b>Чистый Аргон</b> — TIG (все металлы), MIG алюминия и цветных\n"
-        "• <b>Ar + He</b> — для алюминия и толстых нержавеек (лучше провар)"
+        "• CO₂ — дешёвый вариант для MAG\n"
+        "• Ar + 20% CO₂ — оптимальная смесь для стали\n"
+        "• Чистый Аргон — TIG и алюминий"
     ),
     "hb_steels": (
-        "<b>Частые марки сталей</b>\n\n"
-        "• <b>Ст3, 20, 09Г2С</b> — обычные конструкционные\n"
-        "• <b>09Г2С, 10ХСНД</b> — низколегированные повышенной прочности\n"
-        "• <b>12Х18Н10Т, 08Х18Н10</b> — классическая нержавейка\n"
-        "• <b>10Х17Н13М2Т, 03Х17Н14М3</b> — нержавейка с молибденом\n"
-        "• Алюминий: АД31, АМг2, АМг5, АМг6, Д16"
+        "<b>Частые марки</b>\n\n"
+        "• Ст3, 20, 09Г2С — конструкционные\n"
+        "• 12Х18Н10Т — классическая нержавейка\n"
+        "• АМг2, АМг5, АМг6, Д16 — алюминиевые сплавы"
     )
 }
 
@@ -404,11 +437,9 @@ async def cmd_start(message: Message, state: FSMContext):
     await state.clear()
     await add_user(message.from_user.id, message.from_user.username, message.from_user.full_name)
     await force_reset_limit(message.from_user.id)
-    
     text = (
         f"<b>Привет, {message.from_user.first_name}!</b>\n\n"
         "Я — <b>Помощник сварщика</b> 🛠\n\n"
-        "Помогу подобрать режимы, электроды, проволоку, газ и рассчитать расход материалов.\n\n"
         f"Доступно <b>{DAILY_LIMIT} запросов</b> в день."
     )
     await message.answer(text, reply_markup=main_menu(), parse_mode=ParseMode.HTML)
@@ -416,45 +447,35 @@ async def cmd_start(message: Message, state: FSMContext):
 @dp.callback_query(F.data == "main_menu")
 async def go_main_menu(callback: CallbackQuery, state: FSMContext):
     await state.clear()
-    await callback.message.edit_text(
-        "<b>Главное меню</b>\n\nВыбери нужный раздел:",
-        reply_markup=main_menu(),
-        parse_mode=ParseMode.HTML
-    )
+    await callback.message.edit_text("<b>Главное меню</b>\n\nВыбери раздел:", reply_markup=main_menu(), parse_mode=ParseMode.HTML)
     await callback.answer()
 
 @dp.callback_query(F.data == "profile")
 async def show_profile(callback: CallbackQuery):
     left = await get_free_requests(callback.from_user.id)
-    text = (
-        f"<b>Твой профиль</b>\n\n"
-        f"ID: <code>{callback.from_user.id}</code>\n"
-        f"Осталось запросов: <b>{left}</b> из {DAILY_LIMIT}"
+    await callback.message.edit_text(
+        f"<b>Профиль</b>\n\nОсталось запросов: <b>{left}</b> из {DAILY_LIMIT}",
+        reply_markup=back_to_menu(), parse_mode=ParseMode.HTML
     )
-    await callback.message.edit_text(text, reply_markup=back_to_menu(), parse_mode=ParseMode.HTML)
     await callback.answer()
 
 @dp.callback_query(F.data == "premium")
 async def premium_info(callback: CallbackQuery):
-    text = (
+    await callback.message.edit_text(
         "<b>⭐ Расширенный доступ</b>\n\n"
         "• 50 запросов — 80 Stars\n"
         "• 150 запросов — 200 Stars\n"
-        "• Безлимит на 30 дней — 350 Stars\n\n"
-        "<i>Подключение оплаты Stars — в следующих обновлениях.</i>"
+        "• Безлимит 30 дней — 350 Stars\n\n"
+        "<i>Подключение оплаты — в следующих обновлениях</i>",
+        reply_markup=back_to_menu(), parse_mode=ParseMode.HTML
     )
-    await callback.message.edit_text(text, reply_markup=back_to_menu(), parse_mode=ParseMode.HTML)
     await callback.answer()
 
-# ===== ПОДБОР РЕЖИМОВ =====
+# ===== РЕЖИМЫ =====
 @dp.callback_query(F.data == "modes")
 async def start_modes(callback: CallbackQuery, state: FSMContext):
     await state.set_state(WeldModes.process)
-    await callback.message.edit_text(
-        "<b>⚙️ Подбор режимов сварки</b>\n\nВыбери вид сварки:",
-        reply_markup=process_kb(),
-        parse_mode=ParseMode.HTML
-    )
+    await callback.message.edit_text("<b>⚙️ Подбор режимов</b>\n\nВыбери вид сварки:", reply_markup=process_kb(), parse_mode=ParseMode.HTML)
     await callback.answer()
 
 @dp.callback_query(WeldModes.process, F.data.startswith("proc_"))
@@ -468,14 +489,14 @@ async def modes_process(callback: CallbackQuery, state: FSMContext):
 async def modes_material(callback: CallbackQuery, state: FSMContext):
     await state.update_data(material=callback.data)
     await state.set_state(WeldModes.thickness)
-    await callback.message.edit_text("<b>Выбери толщину металла:</b>", reply_markup=thickness_kb(), parse_mode=ParseMode.HTML)
+    await callback.message.edit_text("<b>Выбери толщину:</b>", reply_markup=thickness_kb(), parse_mode=ParseMode.HTML)
     await callback.answer()
 
 @dp.callback_query(WeldModes.thickness, F.data.startswith("th_"))
 async def modes_thickness(callback: CallbackQuery, state: FSMContext):
     await state.update_data(thickness=callback.data)
     await state.set_state(WeldModes.position)
-    await callback.message.edit_text("<b>Выбери положение сварки:</b>", reply_markup=position_kb(), parse_mode=ParseMode.HTML)
+    await callback.message.edit_text("<b>Выбери положение:</b>", reply_markup=position_kb(), parse_mode=ParseMode.HTML)
     await callback.answer()
 
 @dp.callback_query(WeldModes.position, F.data.startswith("pos_"))
@@ -483,32 +504,22 @@ async def modes_position(callback: CallbackQuery, state: FSMContext):
     data = await state.get_data()
     left = await get_free_requests(callback.from_user.id)
     if left <= 0:
-        await callback.message.edit_text("Лимит запросов на сегодня исчерпан.", reply_markup=back_to_menu(), parse_mode=ParseMode.HTML)
+        await callback.message.edit_text("Лимит запросов исчерпан.", reply_markup=back_to_menu(), parse_mode=ParseMode.HTML)
         await state.clear()
         await callback.answer()
         return
-
     await decrease_requests(callback.from_user.id)
     rec = get_recommendation(data["process"], data["material"], data["thickness"], callback.data)
     left = await get_free_requests(callback.from_user.id)
-    
-    await callback.message.edit_text(
-        rec + f"\n\n<i>Осталось запросов: {left}</i>",
-        reply_markup=back_to_menu(),
-        parse_mode=ParseMode.HTML
-    )
+    await callback.message.edit_text(rec + f"\n\n<i>Осталось запросов: {left}</i>", reply_markup=back_to_menu(), parse_mode=ParseMode.HTML)
     await state.clear()
     await callback.answer()
 
-# ===== ПОДБОР МАТЕРИАЛОВ =====
+# ===== МАТЕРИАЛЫ =====
 @dp.callback_query(F.data == "materials")
 async def start_materials(callback: CallbackQuery, state: FSMContext):
     await state.set_state(MaterialsSelect.process)
-    await callback.message.edit_text(
-        "<b>🔩 Подбор электродов / проволоки / газа</b>\n\nВыбери вид сварки:",
-        reply_markup=process_kb("main_menu"),
-        parse_mode=ParseMode.HTML
-    )
+    await callback.message.edit_text("<b>🔩 Подбор материалов</b>\n\nВыбери вид сварки:", reply_markup=process_kb("main_menu"), parse_mode=ParseMode.HTML)
     await callback.answer()
 
 @dp.callback_query(MaterialsSelect.process, F.data.startswith("proc_"))
@@ -523,20 +534,14 @@ async def materials_material(callback: CallbackQuery, state: FSMContext):
     data = await state.get_data()
     left = await get_free_requests(callback.from_user.id)
     if left <= 0:
-        await callback.message.edit_text("Лимит запросов на сегодня исчерпан.", reply_markup=back_to_menu(), parse_mode=ParseMode.HTML)
+        await callback.message.edit_text("Лимит запросов исчерпан.", reply_markup=back_to_menu(), parse_mode=ParseMode.HTML)
         await state.clear()
         await callback.answer()
         return
-
     await decrease_requests(callback.from_user.id)
     rec = get_materials_recommendation(data["process"], callback.data)
     left = await get_free_requests(callback.from_user.id)
-    
-    await callback.message.edit_text(
-        rec + f"\n\n<i>Осталось запросов: {left}</i>",
-        reply_markup=back_to_menu(),
-        parse_mode=ParseMode.HTML
-    )
+    await callback.message.edit_text(rec + f"\n\n<i>Осталось запросов: {left}</i>", reply_markup=back_to_menu(), parse_mode=ParseMode.HTML)
     await state.clear()
     await callback.answer()
 
@@ -544,11 +549,7 @@ async def materials_material(callback: CallbackQuery, state: FSMContext):
 @dp.callback_query(F.data == "calculators")
 async def start_calculators(callback: CallbackQuery, state: FSMContext):
     await state.clear()
-    await callback.message.edit_text(
-        "<b>🧮 Калькуляторы</b>\n\nВыбери, что рассчитать:",
-        reply_markup=calculators_kb(),
-        parse_mode=ParseMode.HTML
-    )
+    await callback.message.edit_text("<b>🧮 Калькуляторы</b>\n\nВыбери расчёт:", reply_markup=calculators_kb(), parse_mode=ParseMode.HTML)
     await callback.answer()
 
 @dp.callback_query(F.data == "calc_electrode")
@@ -557,12 +558,9 @@ async def calc_electrode(callback: CallbackQuery, state: FSMContext):
     await state.update_data(calc_type="electrode")
     await callback.message.edit_text(
         "<b>Расход электродов</b>\n\n"
-        "Пришли данные в формате:\n"
-        "<code>длина шва (мм) диаметр электрода (мм)</code>\n\n"
-        "Пример:\n<code>1500 3.0</code>\n\n"
-        "Бот посчитает примерный расход в штуках и кг.",
-        reply_markup=back_to_menu(),
-        parse_mode=ParseMode.HTML
+        "Формат: <code>длина_шва_мм диаметр_электрода_мм</code>\n\n"
+        "Пример: <code>1500 3.0</code>",
+        reply_markup=back_to_menu(), parse_mode=ParseMode.HTML
     )
     await callback.answer()
 
@@ -572,25 +570,34 @@ async def calc_wire(callback: CallbackQuery, state: FSMContext):
     await state.update_data(calc_type="wire")
     await callback.message.edit_text(
         "<b>Расход проволоки</b>\n\n"
-        "Пришли данные в формате:\n"
-        "<code>длина шва (мм) катет шва (мм)</code>\n\n"
-        "Пример:\n<code>2000 5</code>",
-        reply_markup=back_to_menu(),
-        parse_mode=ParseMode.HTML
+        "Формат: <code>длина_шва_мм катет_мм</code>\n\n"
+        "Пример: <code>2000 5</code>",
+        reply_markup=back_to_menu(), parse_mode=ParseMode.HTML
     )
     await callback.answer()
 
-@dp.callback_query(F.data == "calc_gas")
-async def calc_gas(callback: CallbackQuery, state: FSMContext):
+@dp.callback_query(F.data == "calc_gas_flow")
+async def calc_gas_flow(callback: CallbackQuery, state: FSMContext):
     await state.set_state(Calculator.waiting_data)
-    await state.update_data(calc_type="gas")
+    await state.update_data(calc_type="gas_flow")
     await callback.message.edit_text(
-        "<b>Расход газа</b>\n\n"
-        "Пришли данные в формате:\n"
-        "<code>время сварки (мин) расход газа (л/мин)</code>\n\n"
-        "Пример:\n<code>45 12</code>",
-        reply_markup=back_to_menu(),
-        parse_mode=ParseMode.HTML
+        "<b>Расход газа по ротаметру</b>\n\n"
+        "Формат: <code>время_мин расход_л/мин</code>\n\n"
+        "Пример: <code>40 12</code>",
+        reply_markup=back_to_menu(), parse_mode=ParseMode.HTML
+    )
+    await callback.answer()
+
+@dp.callback_query(F.data == "calc_gas_pressure")
+async def calc_gas_pressure(callback: CallbackQuery, state: FSMContext):
+    await state.set_state(Calculator.waiting_data)
+    await state.update_data(calc_type="gas_pressure")
+    await callback.message.edit_text(
+        "<b>Расход газа по манометру</b>\n\n"
+        "Формат: <code>объём_баллона_л начальное_давление_атм конечное_давление_атм</code>\n\n"
+        "Пример: <code>40 150 50</code>\n\n"
+        "Бот посчитает, сколько литров газа израсходовано.",
+        reply_markup=back_to_menu(), parse_mode=ParseMode.HTML
     )
     await callback.answer()
 
@@ -599,89 +606,89 @@ async def process_calc(message: Message, state: FSMContext):
     data = await state.get_data()
     calc_type = data.get("calc_type")
     left = await get_free_requests(message.from_user.id)
-    
     if left <= 0:
-        await message.answer("Лимит запросов на сегодня исчерпан.", reply_markup=back_to_menu(), parse_mode=ParseMode.HTML)
+        await message.answer("Лимит запросов исчерпан.", reply_markup=back_to_menu(), parse_mode=ParseMode.HTML)
         await state.clear()
         return
 
     try:
-        parts = message.text.strip().replace(",", ".").split()
+        parts = [float(x.replace(",", ".")) for x in message.text.strip().split()]
+        
         if calc_type == "electrode" and len(parts) == 2:
-            length_mm = float(parts[0])
-            diameter = float(parts[1])
-            # Грубая оценка: 1 кг электродов ≈ 25–40 м шва в зависимости от диаметра
+            length_mm, diameter = parts
             meters = length_mm / 1000
+            # Более реалистичный расход с учётом потерь
             if diameter <= 2.5:
-                kg = meters * 0.03
+                kg_per_meter = 0.035
             elif diameter <= 3.25:
-                kg = meters * 0.045
+                kg_per_meter = 0.055
             else:
-                kg = meters * 0.07
-            pcs = kg / 0.1  # примерно
+                kg_per_meter = 0.08
+            kg = meters * kg_per_meter
             text = (
                 f"<b>Расход электродов</b>\n\n"
                 f"Длина шва: {length_mm:.0f} мм\n"
                 f"Диаметр: {diameter} мм\n\n"
                 f"Примерный расход: <b>{kg:.2f} кг</b>\n"
-                f"(примерно {pcs:.0f} электродов по 0.1 кг)"
+                f"(с учётом потерь на огарки и разбрызгивание)"
             )
         elif calc_type == "wire" and len(parts) == 2:
-            length_mm = float(parts[0])
-            leg = float(parts[1])
-            # Упрощённая формула площади сечения углового шва
-            area_mm2 = (leg * leg) / 2
-            volume_cm3 = (length_mm * area_mm2) / 1000
-            kg = volume_cm3 * 0.0078  # плотность стали
+            length_mm, leg = parts
+            area = (leg * leg) / 2          # мм²
+            volume_cm3 = (length_mm * area) / 1000
+            kg_theoretical = volume_cm3 * 0.00785
+            kg = kg_theoretical * 1.25      # +25% на потери и усиление
             text = (
                 f"<b>Расход проволоки</b>\n\n"
                 f"Длина шва: {length_mm:.0f} мм\n"
                 f"Катет: {leg} мм\n\n"
-                f"Примерный расход проволоки: <b>{kg:.2f} кг</b>"
+                f"Примерный расход: <b>{kg:.2f} кг</b>\n"
+                f"(теоретический + 25% на потери и усиление шва)"
             )
-        elif calc_type == "gas" and len(parts) == 2:
-            minutes = float(parts[0])
-            flow = float(parts[1])
+        elif calc_type == "gas_flow" and len(parts) == 2:
+            minutes, flow = parts
             liters = minutes * flow
             text = (
-                f"<b>Расход газа</b>\n\n"
+                f"<b>Расход газа (ротаметр)</b>\n\n"
                 f"Время: {minutes:.0f} мин\n"
                 f"Расход: {flow} л/мин\n\n"
-                f"Всего газа: <b>{liters:.0f} литров</b>\n"
-                f"(примерно {liters/10:.1f} м³)"
+                f"Израсходовано: <b>{liters:.0f} литров</b> ({liters/1000:.2f} м³)"
+            )
+        elif calc_type == "gas_pressure" and len(parts) == 3:
+            volume, p_start, p_end = parts
+            liters = volume * (p_start - p_end)
+            text = (
+                f"<b>Расход газа (манометр)</b>\n\n"
+                f"Объём баллона: {volume:.0f} л\n"
+                f"Давление: {p_start:.0f} → {p_end:.0f} атм\n\n"
+                f"Израсходовано: <b>{liters:.0f} литров</b> ({liters/1000:.2f} м³)"
             )
         else:
-            await message.answer("Неправильный формат данных. Попробуй ещё раз или вернись в меню.", reply_markup=back_to_menu())
+            await message.answer("Неверный формат. Проверь данные и попробуй снова.", reply_markup=back_to_menu())
             return
 
         await decrease_requests(message.from_user.id)
         left = await get_free_requests(message.from_user.id)
         await message.answer(text + f"\n\n<i>Осталось запросов: {left}</i>", reply_markup=back_to_menu(), parse_mode=ParseMode.HTML)
         await state.clear()
-
     except Exception:
-        await message.answer("Ошибка в данных. Проверь формат и попробуй снова.", reply_markup=back_to_menu())
+        await message.answer("Ошибка в данных. Проверь формат.", reply_markup=back_to_menu())
 
 # ===== СПРАВОЧНИК =====
 @dp.callback_query(F.data == "handbook")
 async def start_handbook(callback: CallbackQuery):
-    await callback.message.edit_text(
-        "<b>📚 Справочник</b>\n\nВыбери раздел:",
-        reply_markup=handbook_kb(),
-        parse_mode=ParseMode.HTML
-    )
+    await callback.message.edit_text("<b>📚 Справочник</b>\n\nВыбери раздел:", reply_markup=handbook_kb(), parse_mode=ParseMode.HTML)
     await callback.answer()
 
 @dp.callback_query(F.data.in_(HANDBOOK.keys()))
 async def show_handbook(callback: CallbackQuery):
-    text = HANDBOOK[callback.data]
-    await callback.message.edit_text(text, reply_markup=back_to_menu(), parse_mode=ParseMode.HTML)
+    await callback.message.edit_text(HANDBOOK[callback.data], reply_markup=back_to_menu(), parse_mode=ParseMode.HTML)
     await callback.answer()
 
 # ================== ЗАПУСК ==================
 async def main():
     await init_db()
-    print("Бот «Помощник сварщика» успешно запущен!")
+    print("Бот «Помощник сварщика» запущен!")
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
