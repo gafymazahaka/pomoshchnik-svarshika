@@ -23,6 +23,9 @@ bot = Bot(token=TOKEN)
 storage = MemoryStorage()
 dp = Dispatcher(storage=storage)
 
+# ================== НАСТРОЙКИ ==================
+DAILY_LIMIT = 30   # Временный лимит для тестирования
+
 # ================== СОСТОЯНИЯ ==================
 class WeldModes(StatesGroup):
     process = State()
@@ -38,7 +41,7 @@ async def init_db():
                 user_id INTEGER PRIMARY KEY,
                 username TEXT,
                 full_name TEXT,
-                free_requests INTEGER DEFAULT 7,
+                free_requests INTEGER DEFAULT 30,
                 last_request_date TEXT,
                 is_premium INTEGER DEFAULT 0
             )
@@ -55,31 +58,44 @@ async def add_user(user_id: int, username: str | None, full_name: str):
         await db.execute(
             """INSERT OR IGNORE INTO users 
                (user_id, username, full_name, free_requests, last_request_date) 
-               VALUES (?, ?, ?, 7, ?)""",
-            (user_id, username, full_name, str(date.today()))
+               VALUES (?, ?, ?, ?, ?)""",
+            (user_id, username, full_name, DAILY_LIMIT, str(date.today()))
         )
         await db.commit()
 
 async def get_free_requests(user_id: int) -> int:
     user = await get_user(user_id)
     if not user:
-        return 0
+        return DAILY_LIMIT
+
     today = str(date.today())
-    if user[4] != today:
+    last_date = user[4]
+    free_requests = user[3]
+
+    if last_date != today:
         async with aiosqlite.connect("database.db") as db:
             await db.execute(
-                "UPDATE users SET free_requests = 7, last_request_date = ? WHERE user_id = ?",
-                (today, user_id)
+                "UPDATE users SET free_requests = ?, last_request_date = ? WHERE user_id = ?",
+                (DAILY_LIMIT, today, user_id)
             )
             await db.commit()
-        return 7
-    return user[3]
+        return DAILY_LIMIT
+
+    return free_requests
 
 async def decrease_requests(user_id: int):
     async with aiosqlite.connect("database.db") as db:
         await db.execute(
             "UPDATE users SET free_requests = free_requests - 1 WHERE user_id = ? AND free_requests > 0",
             (user_id,)
+        )
+        await db.commit()
+
+async def force_reset_limit(user_id: int):
+    async with aiosqlite.connect("database.db") as db:
+        await db.execute(
+            "UPDATE users SET free_requests = ?, last_request_date = ? WHERE user_id = ?",
+            (DAILY_LIMIT, str(date.today()), user_id)
         )
         await db.commit()
 
@@ -271,12 +287,13 @@ def get_recommendation(process: str, material: str, thickness: str, position: st
 async def cmd_start(message: Message, state: FSMContext):
     await state.clear()
     await add_user(message.from_user.id, message.from_user.username, message.from_user.full_name)
+    await force_reset_limit(message.from_user.id)
     
     text = (
         f"<b>Привет, {message.from_user.first_name}!</b>\n\n"
         "Я — <b>Помощник сварщика</b> 🛠\n\n"
         "Помогу подобрать режимы сварки, электроды, проволоку, газ и рассчитать параметры.\n\n"
-        "Каждый день у тебя есть <b>7 бесплатных запросов</b>."
+        f"Сейчас у тебя <b>{DAILY_LIMIT} бесплатных запросов</b> в день."
     )
     await message.answer(text, reply_markup=main_menu(), parse_mode=ParseMode.HTML)
 
@@ -297,7 +314,7 @@ async def show_profile(callback: CallbackQuery):
         f"<b>Твой профиль</b>\n\n"
         f"ID: <code>{callback.from_user.id}</code>\n"
         f"Осталось запросов сегодня: <b>{requests_left}</b>\n\n"
-        "Лимит обновляется каждый день."
+        f"Дневной лимит: {DAILY_LIMIT}"
     )
     await callback.message.edit_text(text, reply_markup=back_to_menu(), parse_mode=ParseMode.HTML)
     await callback.answer()
@@ -380,8 +397,11 @@ async def choose_position(callback: CallbackQuery, state: FSMContext):
     await decrease_requests(callback.from_user.id)
     recommendation = get_recommendation(process, material, thickness, position)
     
+    left = await get_free_requests(callback.from_user.id)
+    
     await callback.message.edit_text(
-        recommendation + "\n\n<i>Рекомендации носят общий характер. Учитывай конкретные условия и требования к шву.</i>",
+        recommendation + f"\n\n<i>Осталось запросов сегодня: {left}</i>\n\n"
+        "<i>Рекомендации носят общий характер. Учитывай конкретные условия и требования к шву.</i>",
         reply_markup=back_to_menu(),
         parse_mode=ParseMode.HTML
     )
